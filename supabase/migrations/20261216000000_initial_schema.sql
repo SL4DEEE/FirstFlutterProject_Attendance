@@ -247,6 +247,17 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function app_private.handle_new_auth_user();
 
+-- Backfill users created before this migration was installed, including the test account.
+insert into public.profiles(id, email, full_name, role)
+select
+  u.id,
+  u.email,
+  coalesce(nullif(trim(u.raw_user_meta_data ->> 'full_name'), ''), split_part(u.email, '@', 1)),
+  'student'
+from auth.users u
+where u.email is not null
+on conflict (id) do nothing;
+
 create or replace function app_private.is_active_admin()
 returns boolean
 language sql stable security definer

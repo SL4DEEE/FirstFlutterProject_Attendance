@@ -1,71 +1,108 @@
 # Student Attendance Management System
 
-Flutter + Supabase foundation for a university attendance app. The repository currently implements **Phase 1 (app foundation)** and **Phase 2 (backend foundation)**. Subject, schedule, role dashboard, QR check-in, reporting, and exports are represented in the schema or dependencies where relevant, but their user workflows are later phases and are not claimed as implemented yet.
+Flutter + Supabase foundation for a university attendance app. The current code covers app setup, email/password login, password reset, profile loading, the initial PostgreSQL schema, and RLS. Role dashboards, schedules, QR attendance, reports, notifications, and exports are planned phases and are not implemented yet.
 
-## Architecture
+## Prerequisites
 
-- `lib/app`: Material 3 themes and GoRouter configuration.
-- `lib/core`: app configuration and shared Supabase client provider.
-- `lib/features/authentication`: Supabase email/password login, password reset, and profile repository.
-- `lib/features/setup`: setup screen shown until public Supabase config is provided.
-- `supabase/migrations`: normalized PostgreSQL schema, indexes, constraints, auth profile trigger, and RLS policies.
-- Supabase Auth owns credentials and sessions. PostgreSQL `profiles.role` is the authorization source; clients cannot set roles during account creation. The auth trigger creates a student profile with a fixed default role, and an administrator provisions staff roles through a protected operation or trusted SQL tooling.
+- Git
+- Flutter stable SDK with Dart 3.10 or newer
+- Google Chrome for the web preview
+- Android Studio and Android SDK to build/run Android
+- macOS and Xcode to build/run iOS
+- A Supabase project and its project URL and publishable key
 
-The Flutter app only receives a Supabase URL and publishable/legacy anon key. It must never receive a service-role key. RLS is enabled on every public application table. Helper checks are in the unexposed `app_private` schema and use the authenticated profile record rather than editable `user_metadata` claims.
+On Windows, install Flutter from the [official Flutter setup guide](https://docs.flutter.dev/install). Add the Flutter `bin` directory to `PATH`, open a new PowerShell window, and check the installation:
 
-## Entity relationships
+```powershell
+flutter --version
+flutter doctor -v
+```
 
-`profiles` identify authenticated users. `courses` own `sections`; `subjects` and `sections` are offered in a `semester` through `class_offerings`, each assigned to one teacher. Weekly `class_schedules` belong to an offering. Students join offerings through `enrollments`. An offering has actual `attendance_sessions`; QR token hashes belong to sessions; attendance records uniquely pair a student with a session. Corrections reference records, notifications target profiles, and audit logs capture privileged activity. `academic_years` contain semesters, while `attendance_settings` stores institution-level grace and QR lifetime rules.
+The app can be previewed in Chrome without Android Studio. `flutter doctor` may report missing Android or iOS toolchains if you have not installed those platform tools; those are only needed for their respective builds.
 
-## Requirements
+## Get the project
 
-- Flutter SDK with Dart 3.10 or newer.
-- Supabase CLI for local database work (or a Supabase project and SQL editor).
-- Android Studio/Xcode as needed for native device builds.
+```powershell
+git clone https://github.com/SL4DEEE/FirstFlutterProject_Attendance.git
+Set-Location FirstFlutterProject_Attendance
+flutter pub get
+```
 
-Flutter 3.50.3 (Dart 3.14.3) is available through Puro in the current environment. Android, iOS, and web scaffolding is generated and package resolution completed. The Supabase CLI and Docker are not installed here, and no hosted project credentials were supplied, so the migration and live authentication/database flow have not been run.
+Android, iOS, and web scaffolding is already included. Do not run `flutter create` unless you intentionally need to regenerate platform files.
 
-## Setup
+## Configure Supabase
 
-1. Create a Supabase project. In Authentication settings, keep public sign-up disabled for this university account flow, enable email/password sign-in, and configure email confirmation and redirect URLs for your deployed app.
-2. Apply `supabase/migrations/20261216000000_initial_schema.sql` to a new project using the Supabase CLI migration workflow or SQL editor. Do not run it twice on a database where its types/tables already exist.
-3. Create the first admin account through a trusted admin-only workflow. The auth trigger creates new profiles as `student`; promote the first staff account only from a trusted SQL session after verifying its identity. Never let client registration select its own role.
-4. Generate Flutter platform scaffolding if this repository does not already have it: `flutter create --platforms=android,ios,web .`.
-5. Resolve dependencies with `flutter pub get`.
-6. Run the app with the project URL and **publishable/anon key**:
+1. Create a Supabase project or use an existing project with an empty application schema. In the Supabase Dashboard, open **SQL Editor** and run [`supabase/migrations/20261216000000_initial_schema.sql`](supabase/migrations/20261216000000_initial_schema.sql) once. It creates the application tables, the profile trigger and backfill, constraints, indexes, helper functions, and RLS policies. Do not run it a second time; the migration is not idempotent.
+2. In **Authentication → Providers**, enable Email. Keep public sign-up disabled for the university account flow unless you intend to allow self-registration. Configure the site URL and allowed redirect URLs for password reset emails.
+3. Create test users in **Authentication → Users**. The database assigns each new profile the `student` role. Staff roles must be granted from a trusted admin session after checking the person’s identity. Never accept a role from the Flutter client or user-editable metadata.
+4. Copy the project URL and **publishable key** from **Project Settings → API Keys**. A publishable key is intended for client apps. Never use or commit a `service_role` or secret key in Flutter.
 
-   ```sh
-   flutter run \
-     --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-     --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-   ```
+The migration backfills Auth users that existed before it was applied, so the previously created test account gets a student profile when this migration runs. The app currently has no sign-up screen; users must be provisioned in Supabase Auth by an administrator.
 
-   In PowerShell, put the full command on one line or use the PowerShell backtick for line continuation. The current Supabase Flutter client accepts a publishable key (or legacy anon key) through `publishableKey`.
+## Run in Chrome
 
-## Database notes
+From PowerShell in the project directory:
 
-- All application tables in `public` have RLS enabled. Grants control Data API reachability; policies control permitted rows/actions.
-- Students can read only their own profile, enrollments, and attendance records. Teacher access is scoped to offerings assigned to that teacher. Administrative mutations are constrained by active database profiles with role `admin`.
-- Profile self-edits are limited to `full_name` and `avatar_url`; only admins can change role, employee/student identifiers, or activation state.
-- `attendance_tokens` is not granted to regular clients. Its stored token value is a hash, never the QR secret. The secure session/token lifecycle and check-in RPC will be added with the attendance phase.
-- `attendance_records` has a unique `(session_id, student_id)` constraint. Sessions explicitly distinguish active, completed, cancelled, and not-taken, so a scheduled time passing alone does not create absences.
-- A QR scan can validate a short-lived token and enrollment, but cannot prove the student is physically in the room. Rotating short-lived QR secrets reduces screenshot reuse; in-room assurance needs additional controls.
-- `app_private` is not in the Data API exposed schema list. Its narrowly scoped `SECURITY DEFINER` lookup functions pin `search_path`, use `auth.uid()`, and return only boolean authorization checks.
+```powershell
+flutter run -d chrome --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
 
-## Checks
+Replace both placeholders with values from your Supabase project. Use the project URL and publishable key only. With no values, the app shows a setup screen. After configuration, signed-out users see Login; password reset uses Supabase Auth email.
 
-Run these from the project root after setting up Flutter:
+To stop the development server, press `Ctrl+C` in that terminal.
 
-```sh
+### Web release preview
+
+```powershell
+flutter build web --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+python -m http.server 8000 --bind 127.0.0.1 --directory build/web
+```
+
+Open `http://127.0.0.1:8000` in Chrome. Stop the local server with `Ctrl+C`. The `build` directory is ignored by Git.
+
+## Run on Android or iOS
+
+After installing and configuring the platform tools:
+
+```powershell
+flutter devices
+flutter run -d YOUR_DEVICE_ID --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
+
+For an Android release APK:
+
+```powershell
+flutter build apk --release --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
+
+iOS builds require macOS and Xcode.
+
+## Check the project
+
+```powershell
 flutter analyze
 flutter test
 flutter build web
 ```
 
-The current foundation has passed these three checks in Flutter 3.50.3. The widget test covers the Supabase setup screen; database/RLS and live sign-in still require a Supabase instance and are not verified by these checks.
+The current widget test covers the Supabase setup screen. These commands do not verify a hosted database, RLS, or a live sign-in; run those checks against the configured Supabase project after applying the migration and creating a test user.
 
-## Current scope and next phases
+## Architecture and schema
 
-Implemented now: project configuration, responsive Material 3 setup/login/reset surfaces, persistent Supabase Auth session integration, guarded routes, profile loading, SQL entity schema, indexes/constraints, role helper functions, and RLS foundations.
+- `lib/app`: Material 3 theme and GoRouter.
+- `lib/core`: build-time configuration and shared Supabase client.
+- `lib/features/authentication`: Supabase Auth repository, login, reset, and auth state.
+- `lib/features/home`: authenticated profile loading.
+- `supabase/migrations`: normalized identity, academic, scheduling, attendance, correction, notification, and audit schema with RLS.
 
-Next: verify the migration against a local Supabase stack; add admin account/course/enrollment interfaces; build student and teacher dashboards and schedules; implement server-generated expiring QR tokens, rate-limited transactional check-in and realtime monitoring; then correction review, analytics, PDF/CSV exports, notifications, and the remaining requested automated tests.
+Academic years contain semesters. Courses contain sections; subjects are offered to a section in a semester through a teacher-assigned class offering. Schedules and enrollments belong to offerings. Sessions belong to offerings; QR token hashes belong to sessions; attendance records uniquely pair a session and student. Corrections reference attendance records. Profiles represent Supabase Auth users.
+
+Students can read only their own profile, enrollments, and attendance. Teachers are scoped to assigned offerings. Admin management is enforced by active profile roles in PostgreSQL policies. Authorization does not rely on `user_metadata`. `attendance_tokens` is not available to regular clients and stores only token hashes.
+
+The secure QR creation/check-in RPC, realtime monitoring, role-specific dashboards, academic management UI, reporting, local notifications, and PDF/CSV exports remain future work. QR codes alone cannot prove a student is physically present in a classroom.
+
+## Local configuration and credentials
+
+Configuration is passed at build/run time through `--dart-define`; it is not read from `.env.example`. Do not put real keys in source files, commit them, or place a service-role key in a client build. Publishable keys are public client credentials, but access control must still come from RLS.
+
+If the app reports `PGRST205` / `Could not find the table 'public.profiles'`, the migration has not been applied to that Supabase project (or its Data API schema cache has not refreshed). Apply the SQL migration in the Dashboard, then reload the app.
